@@ -117,8 +117,8 @@ class SummaryController extends Controller
             ->whereIn('type', ['purchase', 'transfer', 'atm'])
             ->sum('amount');
 
-        // Comparison data: last 3 cycles
-        $comparisonData = $this->getComparisonData($cycles->take(3));
+        // Keep history available for the chart's three-cycle swipe window.
+        $comparisonData = $this->getComparisonData($cycles);
 
         // Pie chart: current cycle category distribution
         $pieData = collect($items)->filter(fn($i) => $i['spent'] > 0)->values();
@@ -174,7 +174,7 @@ class SummaryController extends Controller
         $overageCovered = (float) CycleOverageSettlement::where('cycle_id', $cycle->id)->value('covered_amount');
         $rolloverAllocated = max(0, $totalRemaining - $savingsAllocated - $overageCovered);
 
-        $comparisonData = $this->getComparisonData($cycles->take(3));
+        $comparisonData = $this->getComparisonData($cycles);
         $pieData = collect($items)->filter(fn($i) => $i['spent'] > 0)->values();
 
         return view('summary.index', compact(

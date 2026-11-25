@@ -332,7 +332,11 @@
     @if ($comparisonData->count() > 1)
         <div class="section-title mt-3">مقارنة الدورات</div>
         <div class="card-main">
-            <div id="cycleComparisonChart" style="min-height:500px;"></div>
+            <div id="cycleComparisonChart" style="min-height:500px;touch-action:pan-y;user-select:none;"></div>
+            @if ($comparisonData->count() > 3)
+                <div style="text-align:center;font-size:.72rem;color:var(--text-muted);">اسحب يميناً للدورات الأقدم ويساراً للأحدث</div>
+            @endif
+            <div id="cycleComparisonRange" role="status" aria-live="polite" style="text-align:center;font-size:.72rem;color:var(--text-secondary);margin-top:6px;"></div>
         </div>
     @endif
 
@@ -563,7 +567,10 @@
 
         const comparisonTarget = document.querySelector('#cycleComparisonChart');
         if (comparisonTarget && comparisonData.length > 1) {
-            new ApexCharts(comparisonTarget, {
+            const windowSize = 3;
+            let windowStart = Math.max(0, comparisonData.length - windowSize);
+            const visibleCycles = () => comparisonData.slice(windowStart, windowStart + windowSize);
+            const comparisonChart = new ApexCharts(comparisonTarget, {
                 chart: {
                     type: 'bar',
                     height: 500,
@@ -574,10 +581,10 @@
                 },
                 series: [{
                     name: 'الدخل المسجل',
-                    data: comparisonData.map(item => item.income)
+                    data: visibleCycles().map(item => item.income)
                 }, {
                     name: 'إجمالي المصروفات',
-                    data: comparisonData.map(item => item.spent)
+                    data: visibleCycles().map(item => item.spent)
                 }],
                 colors: ['#3A9A6C', '#C56A5A'],
                 plotOptions: {
@@ -591,7 +598,7 @@
                     enabled: false
                 },
                 xaxis: {
-                    categories: comparisonData.map(item => item.label),
+                    categories: visibleCycles().map(item => item.label),
                     labels: {
                         style: {
                             colors: '#7a7067',
@@ -626,7 +633,43 @@
                         formatter: value => `${formatRiyal(value)} ريال`
                     }
                 },
-            }).render();
+            });
+            const updateRange = () => {
+                document.querySelector('#cycleComparisonRange').textContent =
+                    `الدورات ${windowStart + 1}–${Math.min(windowStart + windowSize, comparisonData.length)} من ${comparisonData.length}`;
+            };
+            let chartReady = false;
+            comparisonChart.render().then(() => { chartReady = true; updateRange(); });
+
+            let swipeStart = null;
+            comparisonTarget.addEventListener('pointerdown', event => {
+                if (!event.isPrimary || event.button !== 0) return;
+                swipeStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
+            });
+            window.addEventListener('pointerup', event => {
+                if (!swipeStart || swipeStart.id !== event.pointerId) return;
+                const dx = event.clientX - swipeStart.x;
+                const dy = event.clientY - swipeStart.y;
+                swipeStart = null;
+                if (!chartReady || Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+
+                const nextStart = Math.max(0, Math.min(
+                    comparisonData.length - windowSize,
+                    windowStart + (dx > 0 ? -1 : 1)
+                ));
+                if (nextStart === windowStart) return;
+                windowStart = nextStart;
+                const rows = visibleCycles();
+                comparisonChart.updateOptions({
+                    series: [
+                        { name: 'الدخل المسجل', data: rows.map(item => item.income) },
+                        { name: 'إجمالي المصروفات', data: rows.map(item => item.spent) }
+                    ],
+                    xaxis: { categories: rows.map(item => item.label) }
+                });
+                updateRange();
+            });
+            window.addEventListener('pointercancel', () => { swipeStart = null; });
         }
     </script>
 

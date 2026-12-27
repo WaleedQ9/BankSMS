@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * تقسيم العملية داخل المحادثة: مبلغ ثم بند، ويتكرر حتى ينتهي المتبقي.
- * لا يُحفظ شيء في العمليات قبل اكتمال آخر جزء.
+ * لا يُحفظ شيء في العمليات قبل اكتمال آخر جزء، وتُحذف رسائل الخطوات عند الانتهاء أو الإلغاء.
  */
 class TelegramSplitWizard
 {
@@ -30,21 +30,22 @@ class TelegramSplitWizard
             return;
         }
 
-        $this->save($draft = [
+        $this->close(Cache::get(self::KEY));
+        $this->prompt([
             'id' => $transaction->id,
             'total' => TransactionSplitter::cents($transaction->amount),
             'parts' => [],
             'pending' => null,
+            'messages' => [],
         ]);
-        $this->prompt($draft);
     }
 
-    /** @return bool whether a split was waiting for this text */
-    public function handleText(string $text): bool
+    public function handleText(string $text, ?int $messageId): void
     {
         if (!$draft = $this->draft()) {
-            return false;
+            return;
         }
+        $draft['messages'][] = $messageId;
 
         $amount = $this->parseCents($text);
         $remaining = $this->remaining($draft);
@@ -59,15 +60,12 @@ class TelegramSplitWizard
         };
         if ($error) {
             $this->prompt([...$draft, 'pending' => null], $error);
-            return true;
+            return;
         }
 
         // Typing another number before choosing the category corrects the amount.
         $draft['pending'] = $amount;
-        $this->save($draft);
         $this->prompt($draft);
-
-        return true;
     }
 
     public function chooseCategory(int $transactionId, int $index, int $cents, int $categoryId): void
@@ -89,30 +87,36 @@ class TelegramSplitWizard
         $draft['pending'] = null;
 
         if ($this->remaining($draft) > 0) {
-            $this->save($draft);
             $this->prompt($draft);
             return;
         }
 
-        Cache::forget(self::KEY);
         try {
-            $this->splitter->split(Transaction::findOrFail($draft['id']), array_map(
+            [$original] = $this->splitter->split(Transaction::findOrFail($draft['id']), array_map(
                 fn ($part) => ['amount' => $part['cents'] / 100, 'category_id' => $part['category_id']],
                 $draft['parts']
             ));
         } catch (ValidationException $e) {
+            $this->close($draft);
             $this->telegram->sendMessage("لم يُحفظ التقسيم.\n" . $e->getMessage());
             return;
         }
-        $this->telegram->sendMessage("✅ تم تقسيم العملية\n" . $this->summary($draft));
+        $this->close($draft);
+        // The original message already shows the parts; confirm separately only when there is none.
+        if (!$original->telegram_message_id) {
+            $this->telegram->sendMessage("✅ تم تقسيم العملية\n" . $this->summary($draft));
+        }
     }
 
     public function cancel(int $transactionId): void
     {
-        if (($this->draft()['id'] ?? null) === $transactionId) {
-            Cache::forget(self::KEY);
+        $draft = $this->draft();
+        if ($draft && $draft['id'] === $transactionId) {
+            // The steps disappear and the original message keeps its buttons.
+            $this->close($draft);
+            return;
         }
-        $this->telegram->sendMessage('أُلغي التقسيم، ولم يتغير شيء في العملية.');
+        $this->telegram->sendMessage('انتهى هذا التقسيم من قبل.');
     }
 
     private function prompt(array $draft, string $error = ''): void
@@ -135,7 +139,16 @@ class TelegramSplitWizard
         }
         $keyboard[] = [['text' => '✕ إلغاء التقسيم', 'callback_data' => "splitcancel:{$draft['id']}"]];
 
-        $this->telegram->sendMessage($text, $keyboard);
+        $draft['messages'][] = $this->telegram->sendMessage($text, $keyboard);
+        Cache::put(self::KEY, $draft, now()->addHour());
+    }
+
+    /** Forget the draft and remove its messages from the chat. */
+    private function close(?array $draft): void
+    {
+        Cache::forget(self::KEY);
+        // Cleaning up is cosmetic: it must never fail a saved split.
+        rescue(fn () => $this->telegram->deleteMessages(array_values(array_filter($draft['messages'] ?? []))));
     }
 
     /** The draft, unless the transaction was classified, edited or deleted meanwhile. */
@@ -147,16 +160,11 @@ class TelegramSplitWizard
 
         $transaction = Transaction::find($draft['id']);
         if (!$transaction || $transaction->is_classified || TransactionSplitter::cents($transaction->amount) !== $draft['total']) {
-            Cache::forget(self::KEY);
+            $this->close($draft);
             return null;
         }
 
         return $draft;
-    }
-
-    private function save(array $draft): void
-    {
-        Cache::put(self::KEY, $draft, now()->addHour());
     }
 
     private function remaining(array $draft): int

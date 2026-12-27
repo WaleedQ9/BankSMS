@@ -160,13 +160,24 @@ class TelegramService
     /**
      * Send a simple text message, optionally with inline buttons.
      */
-    public function sendMessage(string $text, array $keyboard = []): void
+    public function sendMessage(string $text, array $keyboard = []): ?int
     {
-        Http::post("{$this->baseUrl}/sendMessage", [
+        return Http::post("{$this->baseUrl}/sendMessage", [
             'chat_id' => $this->chatId,
             'text' => $text,
             ...($keyboard ? ['reply_markup' => json_encode(['inline_keyboard' => $keyboard])] : []),
-        ]);
+        ])->json('result.message_id');
+    }
+
+    /**
+     * Delete messages from the chat, including the owner's own (allowed in private chats).
+     */
+    public function deleteMessages(array $messageIds): void
+    {
+        // Telegram accepts at most 100 ids per call.
+        foreach (array_chunk($messageIds, 100) as $ids) {
+            Http::post("{$this->baseUrl}/deleteMessages", ['chat_id' => $this->chatId, 'message_ids' => $ids]);
+        }
     }
 
     /**

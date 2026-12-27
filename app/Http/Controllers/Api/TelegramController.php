@@ -58,7 +58,7 @@ class TelegramController extends Controller
                 $this->handleAdvice();
             }
             if (!str_starts_with($text, '/')) {
-                $this->splitWizard->handleText($text);
+                $this->splitWizard->handleText($text, $update['message']['message_id'] ?? null);
             }
         }
 

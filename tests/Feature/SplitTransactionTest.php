@@ -86,7 +86,12 @@ test('a transfer is split step by step inside the Telegram chat', function () {
     Setting::setValue('telegram_chat_id', '1');
     Setting::setValue('telegram_webhook_secret', $secret = str_repeat('a', 32));
     Http::preventStrayRequests();
-    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 5]])]);
+    // Bot messages get ids 1001, 1002…; typed messages 501, 502…
+    $sent = 1000;
+    $typed = 500;
+    Http::fake(function ($request) use (&$sent) {
+        return Http::response(['ok' => true, 'result' => str_ends_with($request->url(), '/sendMessage') ? ['message_id' => ++$sent] : true]);
+    });
     $service = app(BillingCycleService::class);
     $date = Carbon::parse('2026-12-03 10:15');
     $cycle = $service->startCycleOnSalary(Carbon::parse('2026-12-01 08:00'));
@@ -100,7 +105,11 @@ test('a transfer is split step by step inside the Telegram chat', function () {
     $id = $transfer->id;
 
     $hook = fn (array $update) => $this->postJson('/api/telegram/webhook', $update, ['X-Telegram-Bot-Api-Secret-Token' => $secret])->assertOk();
-    $say = fn (string $text, int $chat = 1) => $hook(['message' => ['chat' => ['id' => $chat], 'text' => $text]]);
+    $say = function (string $text, int $chat = 1) use ($hook, &$typed) {
+        $hook(['message' => ['message_id' => ++$typed, 'chat' => ['id' => $chat], 'text' => $text]]);
+    };
+    $deleted = fn () => Http::recorded(fn ($request) => str_ends_with($request->url(), '/deleteMessages'))
+        ->flatMap(fn ($pair) => $pair[0]['message_ids'])->sort()->values()->all();
     $tap = fn (string $data, int $chat = 1) => $hook(['callback_query' => ['id' => 'q', 'data' => $data, 'message' => ['chat' => ['id' => $chat]]]]);
     $last = fn () => Http::recorded(fn ($request) => str_ends_with($request->url(), '/sendMessage'))->last()[0];
 
@@ -109,6 +118,7 @@ test('a transfer is split step by step inside the Telegram chat', function () {
     $tap("classify:$id:$car", 2);
     $say('1000');
     Http::assertNothingSent();
+    $typed = 500;
     expect($transfer->fresh()->is_classified)->toBeFalse();
 
     $tap("split:$id");
@@ -131,8 +141,10 @@ test('a transfer is split step by step inside the Telegram chat', function () {
     $tap("splitcat:$id:1:59950:$events");
     expect($last()['text'])->toContain('المتبقي: 200.50')->and(Transaction::count())->toBe(1);
     $say('200.50');
+    expect($deleted())->toBe([]);
     $tap("splitcat:$id:2:20050:$phone");
-    expect($last()['text'])->toContain('تم تقسيم العملية')
+    // Every step and typed amount disappears; only the original message (77) stays, showing the parts.
+    expect($deleted())->toBe([...range(501, $typed), ...range(1001, $sent)])
         ->and(Transaction::pluck('amount', 'category_id')->map(fn ($a) => (float) $a)->all())
         ->toEqual([$car => 1000.0, $events => 599.5, $phone => 200.5]);
     Http::assertSent(fn ($request) => str_ends_with($request->url(), '/editMessageText')
@@ -147,6 +159,7 @@ test('a transfer is split step by step inside the Telegram chat', function () {
     $tap("split:{$other->id}");
     $say('100');
     $tap("splitcancel:{$other->id}");
+    expect($deleted())->toContain($typed, $sent);
     $tap("splitcat:{$other->id}:0:10000:$car");
     $tap("split:{$other->id}");
     $say('100');

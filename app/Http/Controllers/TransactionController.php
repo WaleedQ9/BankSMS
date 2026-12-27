@@ -8,6 +8,8 @@ use App\Services\BillingCycleService;
 use App\Services\BudgetService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
@@ -232,6 +234,65 @@ class TransactionController extends Controller
     {
         $transaction->delete();
         return redirect()->route('transactions.index')->with('success', 'تم حذف العملية');
+    }
+
+    /** يوزّع عملية واحدة على عدة بنود دون تغيير مجموعها أو تاريخها. */
+    public function split(Request $request, Transaction $transaction)
+    {
+        $data = $request->validateWithBag('split', [
+            'parts' => 'required|array|min:2|max:10',
+            'parts.*.amount' => 'required|numeric|decimal:0,2|min:0.01',
+            'parts.*.category_id' => 'required|integer|exists:categories,id',
+        ], [
+            'parts.*' => 'اكتب مبلغاً صحيحاً واختر بنداً لكل جزء، بحد أدنى جزآن وحد أقصى 10.',
+            'parts.*.*' => 'اكتب مبلغاً صحيحاً واختر بنداً لكل جزء.',
+        ]);
+
+        $saved = DB::transaction(function () use ($data, $transaction) {
+            // The lock makes a double tap fail the total check instead of splitting twice.
+            $original = Transaction::lockForUpdate()->findOrFail($transaction->id);
+            $cents = fn ($amount) => (int) round((float) $amount * 100);
+            $total = array_sum(array_map(fn ($part) => $cents($part['amount']), $data['parts']));
+
+            if ($original->type === 'income' || $total !== $cents($original->amount)) {
+                throw ValidationException::withMessages([
+                    'parts' => $original->type === 'income'
+                        ? 'لا يمكن تقسيم الدخل.'
+                        : 'مجموع الأجزاء ' . number_format($total / 100, 2) . ' لا يساوي مبلغ العملية ' . number_format($original->amount, 2) . '.',
+                ])->errorBag('split');
+            }
+
+            $saved = [];
+            foreach (array_values($data['parts']) as $index => $part) {
+                // The first part stays on the original so its bank message is still linked.
+                $row = $index === 0 ? $original : $original->replicate(['telegram_message_id']);
+                $row->fill([
+                    'amount' => $part['amount'],
+                    'category_id' => $part['category_id'],
+                    'is_classified' => true,
+                    'classified_at' => now(),
+                    'needs_reminder' => false,
+                ])->save();
+                $saved[] = $row;
+            }
+
+            return $saved;
+        });
+
+        // Telegram is non-critical: the split is already saved.
+        try {
+            foreach ($saved as $index => $row) {
+                $row = $row->fresh(['category', 'cycle', 'week']);
+                if ($index === 0) {
+                    app(\App\Services\TelegramService::class)->updateClassifiedMessage($row);
+                }
+                $this->budgetService->checkAndAlert($row);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        return redirect()->route('transactions.index')->with('success', 'تم تقسيم العملية إلى ' . count($saved) . ' أجزاء');
     }
 
     public function classify(Request $request, Transaction $transaction)

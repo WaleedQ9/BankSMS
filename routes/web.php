@@ -33,6 +33,7 @@ Route::post('/transactions', [TransactionController::class, 'store'])->name('tra
 Route::get('/transactions/{transaction}/edit', [TransactionController::class, 'edit'])->name('transactions.edit');
 Route::put('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
 Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
+Route::post('/transactions/{transaction}/split', [TransactionController::class, 'split'])->name('transactions.split');
 Route::post('/transactions/{transaction}/classify', [TransactionController::class, 'classify'])->name('transactions.classify');
 
 Route::get('/unclassified', [UnclassifiedController::class, 'index'])->name('unclassified.index');

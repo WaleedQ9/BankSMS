@@ -68,9 +68,7 @@ class TelegramService
 
         $keyboard = $this->categoryKeyboard(fn (Category $category) => "classify:{$transaction->id}:{$category->id}");
 
-        if ($transaction->type === 'transfer') {
-            $keyboard[] = [['text' => '✂️ تقسيم', 'callback_data' => "split:{$transaction->id}"]];
-        }
+        $keyboard[] = [['text' => '✂️ تقسيم', 'callback_data' => "split:{$transaction->id}"]];
 
         $response = Http::post("{$this->baseUrl}/sendMessage", [
             'chat_id' => $this->chatId,

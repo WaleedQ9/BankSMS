@@ -57,7 +57,7 @@ test('a transfer is split across categories without changing the balance', funct
     expect(Transaction::count())->toBe(4);
 });
 
-test('only transfers get the split button in Telegram', function () {
+test('every expense gets the split button in Telegram', function () {
     Setting::setValue('telegram_bot_token', 'test');
     Setting::setValue('telegram_chat_id', '1');
     Http::preventStrayRequests();
@@ -67,7 +67,7 @@ test('only transfers get the split button in Telegram', function () {
     $cycle = $service->startCycleOnSalary(Carbon::parse('2026-12-01 08:00'));
     $category = Category::create(['name' => 'car', 'icon' => 'x', 'color' => '#000000']);
 
-    foreach (['transfer', 'purchase'] as $type) {
+    foreach (['transfer', 'purchase', 'atm'] as $type) {
         $transaction = Transaction::create([
             'cycle_id' => $cycle->id, 'week_id' => $service->getWeekForDate($cycle, $date)->id, 'type' => $type,
             'amount' => 1800, 'transaction_date' => $date, 'sms_raw' => 'x',
@@ -76,7 +76,7 @@ test('only transfers get the split button in Telegram', function () {
         $keyboard = json_decode(Http::recorded()->last()[0]['reply_markup'], true)['inline_keyboard'];
         expect($keyboard)->toBe([
             [['text' => 'x car', 'callback_data' => "classify:{$transaction->id}:{$category->id}"]],
-            ...($type === 'transfer' ? [[['text' => '✂️ تقسيم', 'callback_data' => "split:{$transaction->id}"]]] : []),
+            [['text' => '✂️ تقسيم', 'callback_data' => "split:{$transaction->id}"]],
         ]);
     }
 });

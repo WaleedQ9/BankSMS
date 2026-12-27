@@ -170,6 +170,31 @@ class TelegramService
     }
 
     /**
+     * Send a message that pins fixed buttons under the chat until they are replaced.
+     *
+     * @param  list<string>  $buttons
+     */
+    public function sendMenu(string $text, array $buttons): void
+    {
+        Http::post("{$this->baseUrl}/sendMessage", [
+            'chat_id' => $this->chatId,
+            'text' => $text,
+            'reply_markup' => json_encode([
+                'keyboard' => [array_map(fn ($button) => ['text' => $button], $buttons)],
+                'resize_keyboard' => true,
+            ]),
+        ]);
+    }
+
+    /** @param  array<string, string>  $commands  command => description */
+    public function setCommands(array $commands): void
+    {
+        Http::post("{$this->baseUrl}/setMyCommands", ['commands' => array_map(
+            fn ($command, $description) => compact('command', 'description'), array_keys($commands), $commands
+        )]);
+    }
+
+    /**
      * Delete messages from the chat, including the owner's own (allowed in private chats).
      */
     public function deleteMessages(array $messageIds): void

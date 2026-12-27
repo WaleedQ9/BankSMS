@@ -185,7 +185,7 @@ test('the Telegram report counts carried balances', function () {
     category('food', 1000)->update(['carried_balance' => 200]);
     Setting::setValue('telegram_webhook_secret', $secret = str_repeat('a', 32));
 
-    $this->postJson('/api/telegram/webhook', ['message' => ['chat' => ['id' => 1], 'text' => '/report']], ['X-Telegram-Bot-Api-Secret-Token' => $secret])->assertOk();
+    $this->postJson('/api/telegram/webhook', ['callback_query' => ['id' => 'q', 'data' => 'report:all', 'message' => ['chat' => ['id' => 1]]]], ['X-Telegram-Bot-Api-Secret-Token' => $secret])->assertOk();
 
     Http::assertSent(fn ($request) => str_contains($request['text'] ?? '', '0 / 1,200')
         && str_contains($request['text'], '0 / 1,600')

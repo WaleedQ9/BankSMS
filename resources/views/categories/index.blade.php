@@ -103,8 +103,13 @@
     </div>
 
     <!-- Categories List -->
+    <div class="d-flex justify-content-between mb-2" style="font-size:0.75rem;color:var(--text-muted);">
+        <span>اسحب ☰ لترتيب البنود</span>
+        <span id="orderStatus" role="status"></span>
+    </div>
+    <div id="categoryList">
     @foreach($categories as $cat)
-        <div class="card-main" style="border-right: 4px solid {{ $cat->color }}; opacity: {{ $cat->is_active ? '1' : '0.5' }};">
+        <div class="card-main" data-id="{{ $cat->id }}" style="border-right: 4px solid {{ $cat->color }}; opacity: {{ $cat->is_active ? '1' : '0.5' }};">
             <form method="POST" action="{{ route('categories.update', $cat) }}">
                 @csrf
                 <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -127,7 +132,8 @@
                 </div>
             </form>
             <div class="d-flex justify-content-between align-items-center mt-2" style="font-size:0.75rem;color:var(--text-muted);">
-                <div>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="drag-handle" aria-label="ترتيب {{ $cat->name }}، اسحب أو استخدم السهمين أعلى وأسفل">☰</button>
                     <span>{{ $cat->transactions()->count() }} عملية</span>
                     @if(($cat->carried_balance ?? 0) > 0)
                         <span style="color:var(--success);margin-right:8px;">مرحّل وإضافات: {{ number_format($cat->carried_balance, 0) }}</span>
@@ -159,4 +165,80 @@
             @endif
         </div>
     @endforeach
+    </div>
 @endsection
+
+@push('styles')
+    <style>
+        .drag-handle {
+            width: 44px;
+            height: 44px;
+            border: 0;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 1.2rem;
+            cursor: grab;
+            touch-action: none;
+        }
+
+        .drag-ghost { opacity: .4; }
+    </style>
+@endpush
+
+@push('scripts')
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+    <script>
+        (() => {
+            const list = document.getElementById('categoryList');
+            const status = document.getElementById('orderStatus');
+            const currentOrder = () => [...list.children].map(card => card.dataset.id);
+            let saving = Promise.resolve();
+
+            // Saves run one after another so the last arrangement always wins.
+            function saveOrder() {
+                const order = currentOrder();
+                status.textContent = 'جارٍ الحفظ…';
+                saving = saving.then(async () => {
+                    try {
+                        const response = await fetch(@json(route('categories.reorder', absolute: false)), {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                            },
+                            body: JSON.stringify({ order }),
+                        });
+                        if (!response.ok || response.redirected) throw new Error();
+                        status.textContent = 'تم حفظ الترتيب ✓';
+                    } catch {
+                        status.textContent = 'تعذّر حفظ الترتيب، حدّث الصفحة وحاول مجدداً';
+                    }
+                });
+            }
+
+            list.addEventListener('keydown', event => {
+                const handle = event.target.closest('.drag-handle');
+                if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+                event.preventDefault();
+                const card = handle.closest('[data-id]');
+                const sibling = event.key === 'ArrowUp' ? card.previousElementSibling : card.nextElementSibling;
+                if (!sibling) return;
+                event.key === 'ArrowUp' ? sibling.before(card) : sibling.after(card);
+                handle.focus();
+                saveOrder();
+            });
+
+            if (window.Sortable) {
+                Sortable.create(list, {
+                    handle: '.drag-handle',
+                    ghostClass: 'drag-ghost',
+                    animation: 150,
+                    forceFallback: true,
+                    scrollSensitivity: 100,
+                    onEnd: event => event.oldIndex !== event.newIndex && saveOrder(),
+                });
+            }
+        })();
+    </script>
+@endpush

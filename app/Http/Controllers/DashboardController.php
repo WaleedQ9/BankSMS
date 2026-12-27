@@ -32,7 +32,7 @@ class DashboardController extends Controller
             ->sum('amount');
 
         // Categories with budgets
-        $budgets = Budget::with('category')->get();
+        $budgets = Budget::with('category')->get()->sortBy('category.sort_order');
         $weeklyStats = [];
         $monthlyStats = [];
         $totalOverages = 0;

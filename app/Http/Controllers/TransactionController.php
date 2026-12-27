@@ -44,7 +44,7 @@ class TransactionController extends Controller
         }
 
         $transactions = $query->paginate(20);
-        $categories = Category::where('is_active', true)->get();
+        $categories = Category::where('is_active', true)->ordered()->get();
 
         return view('transactions.index', compact('transactions', 'categories', 'filter'));
     }
@@ -145,7 +145,7 @@ class TransactionController extends Controller
 
     public function create()
     {
-        $categories = Category::where('is_active', true)->get();
+        $categories = Category::where('is_active', true)->ordered()->get();
         return view('transactions.create', compact('categories'));
     }
 
@@ -188,7 +188,7 @@ class TransactionController extends Controller
 
     public function edit(Transaction $transaction)
     {
-        $categories = Category::where('is_active', true)->get();
+        $categories = Category::where('is_active', true)->ordered()->get();
         return view('transactions.edit', compact('transaction', 'categories'));
     }
 

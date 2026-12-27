@@ -66,7 +66,7 @@ class TelegramService
         $text .= "━━━━━━━━━━━━━\n";
         $text .= "صنّف العملية:";
 
-        $categories = Category::where('is_active', true)->get();
+        $categories = Category::where('is_active', true)->ordered()->get();
         $keyboard = [];
         $row = [];
 

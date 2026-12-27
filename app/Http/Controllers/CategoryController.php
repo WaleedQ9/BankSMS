@@ -10,12 +10,13 @@ use App\Models\Transaction;
 use App\Services\BillingCycleService;
 use App\Services\BudgetService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CategoryController extends Controller
 {
     public function index(BillingCycleService $cycleService, BudgetService $budgetService)
     {
-        $categories = Category::with('budget')->orderBy('id')->get();
+        $categories = Category::with('budget')->ordered()->get();
         $monthlyIncome = (float) Setting::getValue('monthly_income', '0');
         $totalBudget = $categories->sum(fn($c) => $c->budget->monthly_amount ?? 0);
         $remaining = $monthlyIncome - $totalBudget;
@@ -41,6 +42,7 @@ class CategoryController extends Controller
         $category = Category::create([
             ...$request->only('name', 'icon', 'color'),
             'rollover_type' => $request->input('rollover_type', 'rollover'),
+            'sort_order' => Category::max('sort_order') + 1,
         ]);
         Budget::create([
             'category_id' => $category->id,
@@ -91,6 +93,22 @@ class CategoryController extends Controller
         return back()->with('success', $amount > 0
             ? 'أُضيف ' . number_format($amount, 2) . " ريال إلى {$category->name} لهذه الدورة"
             : 'أُعيد ' . number_format(-$amount, 2) . " ريال من {$category->name} إلى المتاح للتوزيع");
+    }
+
+    public function reorder(Request $request)
+    {
+        $data = $request->validate([
+            'order' => 'required|array',
+            'order.*' => 'required|integer|distinct|exists:categories,id',
+        ]);
+
+        DB::transaction(function () use ($data): void {
+            foreach (array_values($data['order']) as $position => $id) {
+                Category::whereKey($id)->update(['sort_order' => $position + 1]);
+            }
+        });
+
+        return response()->json(['ok' => true]);
     }
 
     public function toggleActive(Category $category)

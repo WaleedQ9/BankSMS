@@ -93,6 +93,7 @@ class SharedPageController extends Controller
 
         $categories = Category::whereIn('id', $categoryIds)
             ->where('is_active', true)
+            ->ordered()
             ->get()
             ->map(function ($cat) use ($cycle, $week, $budgetService) {
                 $budget        = Budget::where('category_id', $cat->id)->first();

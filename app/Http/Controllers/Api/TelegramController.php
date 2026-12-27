@@ -66,7 +66,7 @@ class TelegramController extends Controller
         $text .= "الدورة: {$cycleLabel}\n";
         $text .= "الفترة: {$week->week_number} من 4\n\n";
 
-        $budgets = Budget::with('category')->get();
+        $budgets = Budget::with('category')->get()->sortBy('category.sort_order');
         $totalSpent = 0;
         $totalBudget = 0;
 

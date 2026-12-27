@@ -14,7 +14,7 @@ class UnclassifiedController extends Controller
             ->orderByDesc('transaction_date')
             ->get();
 
-        $categories = Category::where('is_active', true)->get();
+        $categories = Category::where('is_active', true)->ordered()->get();
 
         return view('unclassified.index', compact('transactions', 'categories'));
     }

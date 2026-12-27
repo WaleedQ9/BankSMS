@@ -42,6 +42,7 @@ Route::post('/budget-recommendations/{budgetRecommendation}/dismiss', [BudgetRec
 
 Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
 Route::post('/categories/income', [CategoryController::class, 'updateIncome'])->name('categories.updateIncome');
+Route::post('/categories/reorder', [CategoryController::class, 'reorder'])->name('categories.reorder');
 Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
 Route::post('/categories/{category}/update', [CategoryController::class, 'update'])->name('categories.update');
 Route::post('/categories/{category}/top-up', [CategoryController::class, 'topUp'])->name('categories.topUp');

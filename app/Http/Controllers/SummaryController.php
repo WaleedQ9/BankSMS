@@ -51,7 +51,7 @@ class SummaryController extends Controller
     private function showLive(BillingCycle $cycle, $cycles, $savingsHistory, float $savingsTotal, $savingsStartedAt)
     {
         $monthlyIncome = (float) Setting::getValue('monthly_income', '0');
-        $budgets = Budget::with('category')->get();
+        $budgets = Budget::with('category')->get()->sortBy('category.sort_order');
         $items = [];
         $totalBudget = 0;
         $totalSpent = 0;

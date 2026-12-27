@@ -29,7 +29,7 @@ class SettingController extends Controller
         $autoSettleOverages = Setting::getValue('auto_settle_overages', '0') === '1';
         $salaryCycleConfirmationMode = Setting::getValue('salary_cycle_confirmation_mode', 'scheduled_dates');
         $appTheme = Setting::getValue('app_theme', 'classic');
-        $allCategories = Category::where('is_active', true)->get();
+        $allCategories = Category::where('is_active', true)->ordered()->get();
         $accountBalance = Transaction::accountBalance();
 
         return view('settings.index', compact('settings', 'sharedPin', 'sharedCategoryIds', 'sharedTransactionsLimit', 'savingsCategoryId', 'overageSourceCategoryId', 'autoSettleOverages', 'salaryCycleConfirmationMode', 'appTheme', 'allCategories', 'accountBalance'));

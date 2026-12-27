@@ -165,6 +165,24 @@
     </form>
 
     <div class="card-main mb-3">
+        <div class="section-title mb-1">🏦 مطابقة الرصيد</div>
+        <div style="font-size:0.75rem;color:var(--text-secondary);margin-bottom:10px;">
+            الرصيد في النظام الآن <strong>{{ number_format($accountBalance, 2) }}</strong> ريال.
+            تأكد من تسجيل كل العمليات، ثم اكتب رصيدك في البنك. لن يُضاف دخل أو مصروف.
+        </div>
+        <form method="POST" action="{{ route('settings.updateBalance') }}">
+            @csrf
+            <label class="form-label" for="actualBalance">رصيدي الفعلي الآن</label>
+            <input id="actualBalance" type="number" name="actual_balance" class="form-control mb-2" step="0.01"
+                inputmode="decimal" dir="ltr" value="{{ old('actual_balance') }}" required>
+            @error('actual_balance')
+                <div class="mb-2" style="font-size:0.75rem;color:var(--danger);">{{ $message }}</div>
+            @enderror
+            <button type="submit" class="btn btn-accent w-100">مطابقة الرصيد</button>
+        </form>
+    </div>
+
+    <div class="card-main mb-3">
         <div class="d-flex justify-content-between align-items-center">
             <div>
                 <div class="section-title mb-1">📊 تصدير البيانات للذكاء الاصطناعي</div>

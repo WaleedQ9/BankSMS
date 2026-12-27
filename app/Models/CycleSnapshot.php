@@ -10,7 +10,7 @@ class CycleSnapshot extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'cycle_id', 'category_name', 'category_icon', 'category_color',
+        'cycle_id', 'category_id', 'category_name', 'category_icon', 'category_color',
         'budget_amount', 'spent_amount', 'remaining_amount',
         'income_total', 'transaction_count', 'created_at',
     ];
@@ -22,6 +22,11 @@ class CycleSnapshot extends Model
         'income_total' => 'decimal:2',
         'created_at' => 'datetime',
     ];
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
+    }
 
     public function cycle(): BelongsTo
     {

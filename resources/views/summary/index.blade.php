@@ -103,8 +103,8 @@
                         style="font-size:1rem;color:{{ $expectedAccountBalance >= 0 ? 'var(--success)' : 'var(--danger)' }};">
                         {{ number_format($expectedAccountBalance, 0) }}</div>
                     <div class="label" style="font-size:.58rem;color:var(--text-muted);">
-                        متاح {{ number_format($totalAvailableFunds, 0) }} · مرحّل
-                        {{ number_format($totalCarriedBalance, 0) }}
+                        متاح {{ number_format($totalAvailableFunds, 0) }} · سابق
+                        {{ number_format($previousBalance, 0) }}
                     </div>
                 @endif
             </div>
@@ -289,7 +289,7 @@
             <span style="font-weight:700;color:var(--danger);">{{ number_format($totalSpent, 0) }} ريال</span>
         </div>
         <div class="d-flex justify-content-between mb-2" style="font-size:0.85rem;">
-            <span style="color:var(--text-secondary);">غير مخصص من الدخل المسجل</span>
+            <span style="color:var(--text-secondary);">{{ $isArchived ? 'غير مخصص من الدخل المسجل' : 'المتاح للتوزيع الآن' }}</span>
             <span
                 style="font-weight:700;color:{{ $availableAfterBudgets >= 0 ? 'var(--success)' : 'var(--danger)' }};">{{ number_format($availableAfterBudgets, 0) }}
                 ريال</span>

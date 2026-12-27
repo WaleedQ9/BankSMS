@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Budget;
 use App\Models\BudgetRecommendation;
-use App\Models\Category;
 use App\Models\PendingSalaryConfirmation;
 use App\Models\Setting;
 use App\Models\Transaction;
@@ -33,7 +32,7 @@ class DashboardController extends Controller
             ->sum('amount');
 
         // Categories with budgets
-        $budgets = Budget::with('category')->where('monthly_amount', '>', 0)->get();
+        $budgets = Budget::with('category')->get();
         $weeklyStats = [];
         $monthlyStats = [];
         $totalOverages = 0;
@@ -49,7 +48,10 @@ class DashboardController extends Controller
             $cycleSpent = $this->budgetService->getCycleSpent($budget->category_id, $cycle->id);
             $carried = (float) ($cat->carried_balance ?? 0);
             $effectiveBudget = (float) $budget->monthly_amount + $carried;
-            $monthlyPct = $effectiveBudget > 0 ? min(($cycleSpent / $effectiveBudget) * 100, 150) : 0;
+            if ($effectiveBudget <= 0 && $cycleSpent <= 0) {
+                continue;
+            }
+            $monthlyPct = $effectiveBudget > 0 ? min(($cycleSpent / $effectiveBudget) * 100, 150) : 150;
             $monthlyOverage = max(0, $cycleSpent - $effectiveBudget);
             // Savings is a transfer to the second account, not a spending overage.
             if ($monthlyOverage > 0 && $cat->id !== $savingsCategoryId && $cat->id !== $overageSourceCategoryId) {
@@ -137,9 +139,9 @@ if ($cat->show_in_weekly) {
         $incomeTotal = Transaction::where('cycle_id', $cycle->id)
             ->where('type', 'income')
             ->sum('amount');
-        $totalCarriedBalance = (float) Category::sum('carried_balance');
-        $totalAvailableFunds = (float) $incomeTotal + $totalCarriedBalance;
-        $expectedAccountBalance = $totalAvailableFunds - (float) $monthlyTotal;
+        $expectedAccountBalance = Transaction::accountBalance();
+        $totalAvailableFunds = $expectedAccountBalance + (float) $monthlyTotal;
+        $previousBalance = $totalAvailableFunds - (float) $incomeTotal;
 
         $pendingSalaryConfirmation = PendingSalaryConfirmation::where('status', 'pending')
             ->oldest('transaction_date')
@@ -165,7 +167,7 @@ if ($cat->show_in_weekly) {
             'recentTransactions',
             'transactionCount',
             'incomeTotal',
-            'totalCarriedBalance',
+            'previousBalance',
             'totalAvailableFunds',
             'expectedAccountBalance',
             'pendingSalaryConfirmation',

@@ -6,6 +6,11 @@
     . $expectedSalaryDate->format('j/n/Y') : $cycle->start_date->format('j/n/Y') . ' - ' . $cycle->end_date->format('j/n/Y'))
 
 @section('content')
+    @foreach (['success', 'error'] as $type)
+        @if (session($type))
+            <div class="alert-toast {{ $type }}">{{ session($type) }}</div>
+        @endif
+    @endforeach
     <!-- Floating Add Button -->
     <a href="{{ route('transactions.create') }}"
         class="quick-add"
@@ -162,8 +167,8 @@
                     style="color:{{ $expectedAccountBalance >= 0 ? 'var(--success)' : 'var(--danger)' }};">
                     {{ number_format($expectedAccountBalance, 0) }}</div>
                 <div class="label" style="color:var(--text-muted);font-size:0.62rem;">
-                    متاح {{ number_format($totalAvailableFunds, 0) }} · منه مرحّل
-                    {{ number_format($totalCarriedBalance, 0) }}
+                    متاح {{ number_format($totalAvailableFunds, 0) }} · منه رصيد سابق
+                    {{ number_format($previousBalance, 0) }}
                 </div>
             </div>
         </div>

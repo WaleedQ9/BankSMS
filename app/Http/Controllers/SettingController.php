@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Setting;
+use App\Models\Transaction;
 use App\Services\TelegramService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -29,8 +30,20 @@ class SettingController extends Controller
         $salaryCycleConfirmationMode = Setting::getValue('salary_cycle_confirmation_mode', 'scheduled_dates');
         $appTheme = Setting::getValue('app_theme', 'classic');
         $allCategories = Category::where('is_active', true)->get();
+        $accountBalance = Transaction::accountBalance();
 
-        return view('settings.index', compact('settings', 'sharedPin', 'sharedCategoryIds', 'sharedTransactionsLimit', 'savingsCategoryId', 'overageSourceCategoryId', 'autoSettleOverages', 'salaryCycleConfirmationMode', 'appTheme', 'allCategories'));
+        return view('settings.index', compact('settings', 'sharedPin', 'sharedCategoryIds', 'sharedTransactionsLimit', 'savingsCategoryId', 'overageSourceCategoryId', 'autoSettleOverages', 'salaryCycleConfirmationMode', 'appTheme', 'allCategories', 'accountBalance'));
+    }
+
+    /** يطابق الرصيد مع البنك بحفظ الفرق فقط، دون إنشاء دخل أو مصروف وهمي. */
+    public function updateBalance(Request $request)
+    {
+        $request->validate(['actual_balance' => 'required|numeric|between:-99999999,99999999']);
+
+        $adjustment = round((float) $request->input('actual_balance') - Transaction::ledgerTotal(), 2);
+        Setting::setValue('balance_adjustment', (string) $adjustment);
+
+        return back()->with('success', 'تمت مطابقة الرصيد: ' . number_format(Transaction::accountBalance(), 2) . ' ريال');
     }
 
     public function updateShared(Request $request)

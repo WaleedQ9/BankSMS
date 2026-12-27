@@ -11,6 +11,7 @@ use App\Services\SmsParserService;
 use App\Services\TelegramService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class SmsController extends Controller
@@ -75,24 +76,27 @@ class SmsController extends Controller
         }
 
         // A salary transaction always becomes the first transaction in a fresh cycle.
-        $cycle = $isSalary
-            ? $this->cycleService->startCycleOnSalary($transactionDate)
-            : $this->cycleService->getCycleForDate($transactionDate);
-        $week = $this->cycleService->getWeekForDate($cycle, $transactionDate);
+        // Opening the cycle and recording the salary succeed together or not at all.
+        $transaction = DB::transaction(function () use ($isSalary, $transactionDate, $parsed, $message) {
+            $cycle = $isSalary
+                ? $this->cycleService->startCycleOnSalary($transactionDate)
+                : $this->cycleService->getCycleForDate($transactionDate);
+            $week = $this->cycleService->getWeekForDate($cycle, $transactionDate);
 
-        $transaction = Transaction::create([
-            'cycle_id' => $cycle->id,
-            'week_id' => $week->id,
-            'type' => $parsed['type'],
-            'amount' => $parsed['amount'],
-            'merchant' => $parsed['merchant'],
-            'card_last4' => $parsed['card_last4'],
-            'payment_method' => $parsed['payment_method'],
-            'transaction_date' => $transactionDate,
-            'sms_raw' => $message,
-            'is_classified' => false,
-            'needs_reminder' => in_array($parsed['type'], ['purchase', 'transfer', 'atm']),
-        ]);
+            return Transaction::create([
+                'cycle_id' => $cycle->id,
+                'week_id' => $week->id,
+                'type' => $parsed['type'],
+                'amount' => $parsed['amount'],
+                'merchant' => $parsed['merchant'],
+                'card_last4' => $parsed['card_last4'],
+                'payment_method' => $parsed['payment_method'],
+                'transaction_date' => $transactionDate,
+                'sms_raw' => $message,
+                'is_classified' => false,
+                'needs_reminder' => in_array($parsed['type'], ['purchase', 'transfer', 'atm']),
+            ]);
+        });
 
         if (in_array($parsed['type'], ['purchase', 'transfer', 'atm'])) {
             $this->telegram->sendClassificationMessage($transaction);

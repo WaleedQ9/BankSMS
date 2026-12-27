@@ -66,17 +66,21 @@ class TelegramController extends Controller
         $text .= "الدورة: {$cycleLabel}\n";
         $text .= "الفترة: {$week->week_number} من 4\n\n";
 
-        $budgets = Budget::with('category')->where('monthly_amount', '>', 0)->get();
+        $budgets = Budget::with('category')->get();
         $totalSpent = 0;
         $totalBudget = 0;
 
         foreach ($budgets as $budget) {
             $cat = $budget->category;
             $cycleSpent = $this->budgetService->getCycleSpent($cat->id, $cycle->id);
-            $monthlyPct = round(($cycleSpent / $budget->monthly_amount) * 100);
+            $effectiveBudget = (float) $budget->monthly_amount + (float) $cat->carried_balance;
+            if ($effectiveBudget <= 0 && $cycleSpent <= 0) {
+                continue;
+            }
+            $monthlyPct = $effectiveBudget > 0 ? round(($cycleSpent / $effectiveBudget) * 100) : 100;
 
             $text .= "{$cat->icon} {$cat->name}\n";
-            $text .= "  الشهري: " . number_format($cycleSpent, 0) . " / " . number_format($budget->monthly_amount, 0) . " ريال ({$monthlyPct}%)\n";
+            $text .= "  الشهري: " . number_format($cycleSpent, 0) . " / " . number_format($effectiveBudget, 0) . " ريال ({$monthlyPct}%)\n";
 
             if ($cat->show_in_weekly) {
                 $weeklySpent = $this->budgetService->getWeeklySpent($cat->id, $week->id);
@@ -89,8 +93,7 @@ class TelegramController extends Controller
 
             $text .= "\n";
             $totalSpent += $cycleSpent;
-            $totalBudget += $budget->monthly_amount;
-            $remaining = $budget->monthly_amount - $cycleSpent;
+            $totalBudget += $effectiveBudget;
         }
 
         $text .= "━━━━━━━━━━━━━\n";

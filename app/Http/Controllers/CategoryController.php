@@ -8,17 +8,19 @@ use App\Models\Category;
 use App\Models\Setting;
 use App\Models\Transaction;
 use App\Services\BillingCycleService;
+use App\Services\BudgetService;
 use Illuminate\Http\Request;
 
 class CategoryController extends Controller
 {
-    public function index()
+    public function index(BillingCycleService $cycleService, BudgetService $budgetService)
     {
         $categories = Category::with('budget')->orderBy('id')->get();
         $monthlyIncome = (float) Setting::getValue('monthly_income', '0');
         $totalBudget = $categories->sum(fn($c) => $c->budget->monthly_amount ?? 0);
         $remaining = $monthlyIncome - $totalBudget;
-        return view('categories.index', compact('categories', 'monthlyIncome', 'totalBudget', 'remaining'));
+        $unallocatedBalance = $budgetService->getUnallocatedBalance($cycleService->getCurrentCycle());
+        return view('categories.index', compact('categories', 'monthlyIncome', 'totalBudget', 'remaining', 'unallocatedBalance'));
     }
 
     public function updateIncome(Request $request)
@@ -65,6 +67,30 @@ class CategoryController extends Controller
             ['monthly_amount' => $request->input('monthly_amount', 0)]
         );
         return back()->with('success', 'تم تحديث الفئة');
+    }
+
+    /** إضافة للدورة الحالية فقط عبر رصيد البند، دون تغيير ميزانيته الثابتة. المبلغ السالب يعيدها. */
+    public function topUp(Request $request, Category $category, BillingCycleService $cycleService, BudgetService $budgetService)
+    {
+        $available = max(0, $budgetService->getUnallocatedBalance($cycleService->getCurrentCycle()));
+        $returnable = max(0, (float) $category->carried_balance);
+
+        $request->validate([
+            'top_up_amount' => ['required', 'decimal:0,2', 'not_in:0', "min:-{$returnable}", "max:{$available}"],
+        ], [
+            'top_up_amount.max' => 'المتاح للتوزيع الآن ' . number_format($available, 2) . ' ريال فقط.',
+            'top_up_amount.min' => 'أقصى مبلغ يمكن إرجاعه من هذا البند ' . number_format($returnable, 2) . ' ريال.',
+            'top_up_amount.*' => 'أدخل مبلغاً صحيحاً غير الصفر، بحد أقصى خانتين عشريتين.',
+        ]);
+
+        // Every reserved balance must have a budget row, otherwise the reports skip it.
+        Budget::firstOrCreate(['category_id' => $category->id], ['monthly_amount' => 0]);
+        $amount = (float) $request->input('top_up_amount');
+        $category->increment('carried_balance', $amount);
+
+        return back()->with('success', $amount > 0
+            ? 'أُضيف ' . number_format($amount, 2) . " ريال إلى {$category->name} لهذه الدورة"
+            : 'أُعيد ' . number_format(-$amount, 2) . " ريال من {$category->name} إلى المتاح للتوزيع");
     }
 
     public function toggleActive(Category $category)

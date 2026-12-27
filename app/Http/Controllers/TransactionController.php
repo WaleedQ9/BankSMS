@@ -203,14 +203,18 @@ class TransactionController extends Controller
         ]);
 
         $date = Carbon::parse($request->transaction_date);
-        $cycle = $this->cycleService->getCycleForDate($date);
-        $week = $this->cycleService->getWeekForDate($cycle, $date);
+        // Keep the cycle unless the date changed: spending on payday but before the salary
+        // belongs to the previous cycle, which the date alone cannot tell.
+        $period = [];
+        if (!$date->isSameMinute($transaction->transaction_date)) {
+            $cycle = $this->cycleService->getCycleForDate($date);
+            $period = ['cycle_id' => $cycle->id, 'week_id' => $this->cycleService->getWeekForDate($cycle, $date)->id];
+        }
         $isIncome = $request->type === 'income';
         $categoryId = $isIncome ? null : $request->category_id;
 
         $transaction->update([
-            'cycle_id' => $cycle->id,
-            'week_id' => $week->id,
+            ...$period,
             'type' => $request->type,
             'amount' => $request->amount,
             'merchant' => $request->merchant,

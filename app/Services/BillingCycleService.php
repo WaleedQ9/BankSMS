@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\BillingCycle;
 use App\Models\BillingWeek;
+use App\Models\Transaction;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,20 @@ class BillingCycleService
     /** Start a cycle only after the salary SMS has been received. */
     public function startCycleOnSalary(Carbon $salaryDate): BillingCycle
     {
+        // Closing, archiving and opening succeed together or not at all.
+        return DB::transaction(fn () => $this->closeAndOpenCycle($salaryDate));
+    }
+
+    /** راتب أقدم من بداية الدورة المفتوحة لا يمكنه بدء دورة جديدة. */
+    public function isBeforeOpenCycle(Carbon $date): bool
+    {
+        $openCycle = BillingCycle::where('is_open', true)->latest('start_date')->first();
+
+        return $openCycle !== null && $date->copy()->startOfDay()->lt($openCycle->start_date);
+    }
+
+    private function closeAndOpenCycle(Carbon $salaryDate): BillingCycle
+    {
         $existing = BillingCycle::where('is_open', true)
             ->where('start_date', $salaryDate->toDateString())
             ->first();
@@ -44,31 +59,50 @@ class BillingCycleService
             return $openCycle;
         }
 
-        if ($openCycle) {
-            DB::transaction(function () use ($openCycle, $salaryDate): void {
-                $actualEnd = $salaryDate->copy()->subDay();
-                $openCycle->update([
-                    'end_date' => $actualEnd->toDateString(),
-                    'is_open' => false,
-                ]);
-
-                $finalWeek = $openCycle->weeks()
-                    ->where('start_date', '<=', $actualEnd->toDateString())
-                    ->where('end_date', '>=', $actualEnd->toDateString())
-                    ->first()
-                    ?? $openCycle->weeks()->orderByDesc('week_number')->first();
-
-                if ($finalWeek) {
-                    $finalWeek->update(['end_date' => $actualEnd->toDateString()]);
-                    $openCycle->weeks()->where('week_number', '>', $finalWeek->week_number)->delete();
-                }
-            });
-
-            // Archives the balances and applies each category's rollover/savings rule.
-            Artisan::call('cycle:archive', ['--cycle' => $openCycle->id]);
+        if ($openCycle && $this->isBeforeOpenCycle($salaryDate)) {
+            return $this->getCycleForDate($salaryDate);
         }
 
-        return $this->createOpenCycle($salaryDate);
+        if (!$openCycle) {
+            return $this->createOpenCycle($salaryDate);
+        }
+
+        $actualEnd = $salaryDate->copy()->subDay();
+        $openCycle->update([
+            'end_date' => $actualEnd->toDateString(),
+            'is_open' => false,
+        ]);
+        $newCycle = $this->createOpenCycle($salaryDate);
+
+        // Spending after the salary arrived belongs to the new cycle, however late it is confirmed.
+        Transaction::where('cycle_id', $openCycle->id)
+            ->where('transaction_date', '>=', $salaryDate)
+            ->orderBy('transaction_date')
+            ->get()
+            ->each(fn (Transaction $transaction) => Transaction::whereKey($transaction->id)->update([
+                'cycle_id' => $newCycle->id,
+                'week_id' => $this->getWeekForDate($newCycle, $transaction->transaction_date)->id,
+            ]));
+
+        $finalWeek = $openCycle->weeks()
+            ->where('start_date', '<=', $actualEnd->toDateString())
+            ->where('end_date', '>=', $actualEnd->toDateString())
+            ->first()
+            ?? $openCycle->weeks()->orderByDesc('week_number')->first();
+
+        if ($finalWeek) {
+            $finalWeek->update(['end_date' => $actualEnd->toDateString()]);
+            // Deleting a week cascades to its transactions, so empty it first.
+            foreach ($openCycle->weeks()->where('week_number', '>', $finalWeek->week_number)->get() as $extraWeek) {
+                $extraWeek->transactions()->update(['week_id' => $finalWeek->id]);
+                $extraWeek->delete();
+            }
+        }
+
+        // Archives the balances and applies each category's rollover/savings rule.
+        Artisan::call('cycle:archive', ['--cycle' => $openCycle->id]);
+
+        return $newCycle;
     }
 
     public function getWeekForDate(BillingCycle $cycle, Carbon $date): BillingWeek

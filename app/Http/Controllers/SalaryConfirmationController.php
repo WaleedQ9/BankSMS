@@ -30,6 +30,10 @@ class SalaryConfirmationController extends Controller
                 return redirect()->route('dashboard')->with('success', 'تم تجاهل رسالة الراتب المحتملة.');
             }
 
+            if ($decision === 'start_cycle' && $cycleService->isBeforeOpenCycle($lockedConfirmation->transaction_date)) {
+                return redirect()->route('dashboard')->with('error', 'تاريخ هذا الراتب أقدم من بداية الدورة الحالية، فلا يمكنه بدء دورة جديدة. سجّله كدخل أو تجاهله.');
+            }
+
             $cycle = $decision === 'start_cycle'
                 ? $cycleService->startCycleOnSalary($lockedConfirmation->transaction_date)
                 : $cycleService->getCurrentCycle();

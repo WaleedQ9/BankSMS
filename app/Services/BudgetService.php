@@ -52,6 +52,18 @@ class BudgetService
             ->sum('amount');
     }
 
+    /** المال الموجود في الحساب وغير محجوز لأي بند. تجاوز البنود ينقصه تلقائياً. */
+    public function getUnallocatedBalance(BillingCycle $cycle): float
+    {
+        $reserved = Budget::with('category')->get()->sum(fn (Budget $budget) => max(
+            0,
+            (float) $budget->monthly_amount + (float) $budget->category->carried_balance
+                - $this->getCycleSpent($budget->category_id, $cycle->id)
+        ));
+
+        return round(Transaction::accountBalance() - $reserved, 2);
+    }
+
     /** يرسل تنبيهات العتبات مرة واحدة فقط. */
     public function checkAndAlert(Transaction $transaction): void
     {

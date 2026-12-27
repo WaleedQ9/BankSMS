@@ -44,6 +44,7 @@ Route::get('/categories', [CategoryController::class, 'index'])->name('categorie
 Route::post('/categories/income', [CategoryController::class, 'updateIncome'])->name('categories.updateIncome');
 Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
 Route::post('/categories/{category}/update', [CategoryController::class, 'update'])->name('categories.update');
+Route::post('/categories/{category}/top-up', [CategoryController::class, 'topUp'])->name('categories.topUp');
 Route::post('/categories/{category}/toggle', [CategoryController::class, 'toggleActive'])->name('categories.toggle');
 Route::post('/categories/{category}/delete', [CategoryController::class, 'destroy'])->name('categories.destroy');
 
@@ -55,4 +56,5 @@ Route::get('/settings', [SettingController::class, 'index'])->name('settings.ind
 Route::post('/settings', [SettingController::class, 'update'])->name('settings.update');
 Route::post('/settings/test-telegram', [SettingController::class, 'testTelegram'])->name('settings.testTelegram');
 Route::post('/settings/telegram-webhook', [SettingController::class, 'setTelegramWebhook'])->name('settings.telegramWebhook');
+Route::post('/settings/balance', [SettingController::class, 'updateBalance'])->name('settings.updateBalance');
 Route::post('/settings/shared', [SettingController::class, 'updateShared'])->name('settings.updateShared');

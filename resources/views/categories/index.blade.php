@@ -9,9 +9,24 @@
         <div class="alert-toast success">{{ session('success') }}</div>
     @endif
 
+    @error('top_up_amount')
+        <div class="alert-toast error">{{ $message }}</div>
+    @enderror
+
+    <!-- Money in the account that no category has reserved -->
+    <div class="card-main mb-3">
+        <div class="d-flex justify-content-between align-items-center">
+            <span style="font-size:0.9rem;font-weight:700;">المتاح للتوزيع الآن</span>
+            <span style="font-weight:800;font-size:1.2rem;color:{{ $unallocatedBalance >= 0 ? 'var(--success, #059669)' : 'var(--danger, #DC2626)' }};">{{ number_format($unallocatedBalance, 2) }} ريال</span>
+        </div>
+        <div style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">
+            رصيد الحساب بعد خصم المتبقي داخل البنود. أضف منه إلى أي بند لهذه الدورة، أو اتركه كما هو.
+        </div>
+    </div>
+
     <!-- Monthly Income -->
     <div class="card-main mb-3">
-        <div class="section-title">الدخل الشهري</div>
+        <div class="section-title">الدخل الشهري المتوقع</div>
         <form method="POST" action="{{ route('categories.updateIncome') }}" class="d-flex align-items-center gap-2">
             @csrf
             <input type="number" name="monthly_income" value="{{ $monthlyIncome }}" class="form-control" style="max-width:160px;font-weight:700;" min="0" step="1">
@@ -23,16 +38,16 @@
     <!-- Budget Summary -->
     <div class="card-main mb-3" style="background: linear-gradient(135deg, #f5f0eb, #fff);">
         <div class="d-flex justify-content-between mb-2">
-            <span style="font-size:0.85rem;color:var(--text-secondary);">الدخل الشهري</span>
+            <span style="font-size:0.85rem;color:var(--text-secondary);">الدخل الشهري المتوقع</span>
             <span style="font-weight:700;">{{ number_format($monthlyIncome, 0) }} ريال</span>
         </div>
         <div class="d-flex justify-content-between mb-2">
-            <span style="font-size:0.85rem;color:var(--text-secondary);">إجمالي الميزانيات</span>
+            <span style="font-size:0.85rem;color:var(--text-secondary);">الميزانيات الثابتة (تتكرر كل دورة)</span>
             <span style="font-weight:700;">{{ number_format($totalBudget, 0) }} ريال</span>
         </div>
         <hr style="border-color:var(--border);margin:8px 0;">
         <div class="d-flex justify-content-between">
-            <span style="font-size:0.9rem;font-weight:700;">المتبقي بدون تخصيص</span>
+            <span style="font-size:0.9rem;font-weight:700;">المتبقي من الدخل المتوقع</span>
             <span style="font-weight:800;font-size:1.1rem;color:{{ $remaining >= 0 ? 'var(--success, #059669)' : 'var(--danger, #DC2626)' }};">{{ number_format($remaining, 0) }} ريال</span>
         </div>
         @if($monthlyIncome > 0)
@@ -40,6 +55,12 @@
                 <div class="fill" style="width: {{ min(round(($totalBudget / $monthlyIncome) * 100), 100) }}%; background: {{ $remaining >= 0 ? '#8B6F4E' : '#DC2626' }};"></div>
             </div>
             <div style="text-align:left;font-size:0.7rem;color:var(--text-muted);">{{ round(($totalBudget / $monthlyIncome) * 100) }}% مخصص</div>
+        @endif
+        @if($remaining < 0)
+            <div style="font-size:0.72rem;color:var(--danger, #DC2626);margin-top:6px;">
+                ميزانياتك الثابتة أعلى من دخلك المتوقع بـ {{ number_format(-$remaining, 2) }} ريال، وستتكرر كل دورة.
+                إذا كانت الزيادة لهذه الدورة فقط، أعد الميزانية كما كانت واستخدم «إضافة لمرة واحدة» داخل البند.
+            </div>
         @endif
     </div>
 
@@ -109,7 +130,7 @@
                 <div>
                     <span>{{ $cat->transactions()->count() }} عملية</span>
                     @if(($cat->carried_balance ?? 0) > 0)
-                        <span style="color:var(--success);margin-right:8px;">مرحّل: {{ number_format($cat->carried_balance, 0) }}</span>
+                        <span style="color:var(--success);margin-right:8px;">مرحّل وإضافات: {{ number_format($cat->carried_balance, 0) }}</span>
                     @endif
                 </div>
                 <div class="d-flex gap-3">
@@ -125,6 +146,17 @@
                     </form>
                 </div>
             </div>
+            @if($cat->is_active)
+                <details class="mt-2" style="font-size:0.75rem;">
+                    <summary style="cursor:pointer;color:var(--accent);font-weight:700;">إضافة لمرة واحدة</summary>
+                    <form method="POST" action="{{ route('categories.topUp', $cat) }}" class="d-flex align-items-center gap-2 mt-2">
+                        @csrf
+                        <input type="number" name="top_up_amount" class="form-control py-1" style="max-width:130px;font-size:0.85rem;" step="0.01" dir="ltr" placeholder="المبلغ" aria-label="مبلغ الإضافة إلى {{ $cat->name }}" required>
+                        <button type="submit" class="btn btn-accent btn-sm px-3">إضافة</button>
+                    </form>
+                    <div style="color:var(--text-muted);margin-top:4px;">لا تتكرر الدورة القادمة. للتراجع اكتب المبلغ بالسالب.</div>
+                </details>
+            @endif
         </div>
     @endforeach
 @endsection

@@ -93,13 +93,13 @@ class SummaryController extends Controller
 
         $incomeTotal = Transaction::where('cycle_id', $cycle->id)
             ->where('type', 'income')->sum('amount');
-        $totalCarriedBalance = (float) collect($items)->sum('carried');
-        $totalAvailableFunds = (float) $incomeTotal + $totalCarriedBalance;
         $currentCycleSpent = (float) Transaction::where('cycle_id', $cycle->id)
             ->whereIn('type', ['purchase', 'transfer', 'atm'])
             ->sum('amount');
-        $expectedAccountBalance = $totalAvailableFunds - $currentCycleSpent;
-        $availableAfterBudgets = $totalAvailableFunds - $totalBudget;
+        $expectedAccountBalance = Transaction::accountBalance();
+        $totalAvailableFunds = $expectedAccountBalance + $currentCycleSpent;
+        $previousBalance = $totalAvailableFunds - (float) $incomeTotal;
+        $availableAfterBudgets = $expectedAccountBalance - $totalRemaining;
         $transactionCount = Transaction::where('cycle_id', $cycle->id)
             ->whereIn('type', ['purchase', 'transfer', 'atm'])->count();
         $savingsAllocated = 0;
@@ -127,7 +127,7 @@ class SummaryController extends Controller
             'cycle', 'cycles', 'items', 'monthlyIncome',
             'totalBudget', 'totalSpent', 'totalRemaining',
             'incomeTotal', 'availableAfterBudgets', 'transactionCount',
-            'totalCarriedBalance', 'totalAvailableFunds',
+            'previousBalance', 'totalAvailableFunds',
             'currentCycleSpent', 'expectedAccountBalance',
             'savingsAllocated', 'overageCovered', 'rolloverAllocated',
             'unbudgetedSpent', 'unclassifiedSpent',

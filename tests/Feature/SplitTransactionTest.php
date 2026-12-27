@@ -5,6 +5,8 @@ use App\Models\Transaction;
 use App\Services\BillingCycleService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\Setting;
+use App\Services\TelegramService;
 use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
@@ -53,4 +55,103 @@ test('a transfer is split across categories without changing the balance', funct
     $this->post($url, $parts([200.10, 999.90, 600]))->assertSessionHasErrorsIn('split', 'parts');
     $this->post(route('transactions.split', $make('income')), $parts([800, 1000]))->assertSessionHasErrorsIn('split', 'parts');
     expect(Transaction::count())->toBe(4);
+});
+
+test('only transfers get the split button in Telegram', function () {
+    Setting::setValue('telegram_bot_token', 'test');
+    Setting::setValue('telegram_chat_id', '1');
+    Http::preventStrayRequests();
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 5]])]);
+    $service = app(BillingCycleService::class);
+    $date = Carbon::parse('2026-12-03 10:15');
+    $cycle = $service->startCycleOnSalary(Carbon::parse('2026-12-01 08:00'));
+    $category = Category::create(['name' => 'car', 'icon' => 'x', 'color' => '#000000']);
+
+    foreach (['transfer', 'purchase'] as $type) {
+        $transaction = Transaction::create([
+            'cycle_id' => $cycle->id, 'week_id' => $service->getWeekForDate($cycle, $date)->id, 'type' => $type,
+            'amount' => 1800, 'transaction_date' => $date, 'sms_raw' => 'x',
+        ]);
+        app(TelegramService::class)->sendClassificationMessage($transaction);
+        $keyboard = json_decode(Http::recorded()->last()[0]['reply_markup'], true)['inline_keyboard'];
+        expect($keyboard)->toBe([
+            [['text' => 'x car', 'callback_data' => "classify:{$transaction->id}:{$category->id}"]],
+            ...($type === 'transfer' ? [[['text' => '✂️ تقسيم', 'callback_data' => "split:{$transaction->id}"]]] : []),
+        ]);
+    }
+});
+
+test('a transfer is split step by step inside the Telegram chat', function () {
+    Setting::setValue('telegram_bot_token', 'test');
+    Setting::setValue('telegram_chat_id', '1');
+    Setting::setValue('telegram_webhook_secret', $secret = str_repeat('a', 32));
+    Http::preventStrayRequests();
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 5]])]);
+    $service = app(BillingCycleService::class);
+    $date = Carbon::parse('2026-12-03 10:15');
+    $cycle = $service->startCycleOnSalary(Carbon::parse('2026-12-01 08:00'));
+    [$car, $events, $phone] = array_map(
+        fn ($name) => Category::create(['name' => $name, 'icon' => 'x', 'color' => '#000000'])->id, ['car', 'events', 'phone']
+    );
+    $transfer = Transaction::create([
+        'cycle_id' => $cycle->id, 'week_id' => $service->getWeekForDate($cycle, $date)->id, 'type' => 'transfer',
+        'amount' => 1800, 'transaction_date' => $date, 'sms_raw' => 'x', 'telegram_message_id' => '77',
+    ]);
+    $id = $transfer->id;
+
+    $hook = fn (array $update) => $this->postJson('/api/telegram/webhook', $update, ['X-Telegram-Bot-Api-Secret-Token' => $secret])->assertOk();
+    $say = fn (string $text, int $chat = 1) => $hook(['message' => ['chat' => ['id' => $chat], 'text' => $text]]);
+    $tap = fn (string $data, int $chat = 1) => $hook(['callback_query' => ['id' => 'q', 'data' => $data, 'message' => ['chat' => ['id' => $chat]]]]);
+    $last = fn () => Http::recorded(fn ($request) => str_ends_with($request->url(), '/sendMessage'))->last()[0];
+
+    // Strangers are ignored, and numbers mean nothing before a split starts.
+    $tap("split:$id", 2);
+    $tap("classify:$id:$car", 2);
+    $say('1000');
+    Http::assertNothingSent();
+    expect($transfer->fresh()->is_classified)->toBeFalse();
+
+    $tap("split:$id");
+    expect($last()['text'])->toContain('المتبقي: 1,800')->toContain('الجزء 1');
+    foreach (['abc' => 'رقماً', '0' => 'رقماً', '2000' => 'أكبر', '1800' => 'كامل المبلغ'] as $text => $error) {
+        $say((string) $text);
+        expect($last()['text'])->toContain($error);
+    }
+
+    // A new number corrects the first; the old keyboard no longer counts.
+    $say('900');
+    $say('١٠٠٠');
+    expect($last()['text'])->toContain('1,000')->and($last()['reply_markup'])->toContain("splitcat:$id:0:100000:$car");
+    $tap("splitcat:$id:0:90000:$car");
+    $tap("splitcat:$id:0:100000:$car");
+    $tap("splitcat:$id:0:100000:$car");
+    expect($last()['text'])->toContain('المتبقي: 800')->toContain('الجزء 2');
+
+    $say('599.50');
+    $tap("splitcat:$id:1:59950:$events");
+    expect($last()['text'])->toContain('المتبقي: 200.50')->and(Transaction::count())->toBe(1);
+    $say('200.50');
+    $tap("splitcat:$id:2:20050:$phone");
+    expect($last()['text'])->toContain('تم تقسيم العملية')
+        ->and(Transaction::pluck('amount', 'category_id')->map(fn ($a) => (float) $a)->all())
+        ->toEqual([$car => 1000.0, $events => 599.5, $phone => 200.5]);
+    Http::assertSent(fn ($request) => str_ends_with($request->url(), '/editMessageText')
+        && $request['message_id'] === '77' && str_contains($request['text'], 'phone: 200.50'));
+
+    // Finished, cancelled or changed elsewhere: nothing more is saved.
+    $tap("splitcat:$id:2:20050:$phone");
+    $tap("split:$id");
+    expect(Transaction::count())->toBe(3);
+    $other = $transfer->replicate()->fill(['amount' => 500, 'category_id' => null, 'is_classified' => false]);
+    $other->save();
+    $tap("split:{$other->id}");
+    $say('100');
+    $tap("splitcancel:{$other->id}");
+    $tap("splitcat:{$other->id}:0:10000:$car");
+    $tap("split:{$other->id}");
+    $say('100');
+    $other->update(['amount' => 400]);
+    $tap("splitcat:{$other->id}:0:10000:$car");
+    expect($last()['text'])->toContain('انتهى هذا التقسيم')
+        ->and(Transaction::count())->toBe(4)->and($other->fresh()->is_classified)->toBeFalse();
 });

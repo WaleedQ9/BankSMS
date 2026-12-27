@@ -66,22 +66,10 @@ class TelegramService
         $text .= "━━━━━━━━━━━━━\n";
         $text .= "صنّف العملية:";
 
-        $categories = Category::where('is_active', true)->ordered()->get();
-        $keyboard = [];
-        $row = [];
+        $keyboard = $this->categoryKeyboard(fn (Category $category) => "classify:{$transaction->id}:{$category->id}");
 
-        foreach ($categories as $i => $cat) {
-            $row[] = [
-                'text' => "{$cat->icon} {$cat->name}",
-                'callback_data' => "classify:{$transaction->id}:{$cat->id}",
-            ];
-            if (count($row) === 3) {
-                $keyboard[] = $row;
-                $row = [];
-            }
-        }
-        if (!empty($row)) {
-            $keyboard[] = $row;
+        if ($transaction->type === 'transfer') {
+            $keyboard[] = [['text' => '✂️ تقسيم', 'callback_data' => "split:{$transaction->id}"]];
         }
 
         $response = Http::post("{$this->baseUrl}/sendMessage", [
@@ -126,13 +114,60 @@ class TelegramService
     }
 
     /**
-     * Send a simple text message.
+     * Replace the classification message with the saved parts.
+     *
+     * @param  list<Transaction>  $rows  the original transaction first
      */
-    public function sendMessage(string $text): void
+    public function updateSplitMessage(array $rows): void
+    {
+        if (!$rows[0]->telegram_message_id) {
+            return;
+        }
+
+        $text = "✂️ تم التقسيم\n";
+        if ($rows[0]->merchant) {
+            $text .= "المحل: {$rows[0]->merchant}\n";
+        }
+        foreach ($rows as $row) {
+            $text .= "{$row->category->icon} {$row->category->name}: " . number_format($row->amount, 2) . " ريال\n";
+        }
+
+        Http::post("{$this->baseUrl}/editMessageText", [
+            'chat_id' => $this->chatId,
+            'message_id' => $rows[0]->telegram_message_id,
+            'text' => $text,
+        ]);
+    }
+
+    /**
+     * Active categories as inline buttons, three per row.
+     *
+     * @param  callable(Category): string  $callbackData
+     */
+    public function categoryKeyboard(callable $callbackData): array
+    {
+        return Category::where('is_active', true)->ordered()->get()
+            ->map(fn (Category $category) => [
+                'text' => "{$category->icon} {$category->name}",
+                'callback_data' => $callbackData($category),
+            ])
+            ->chunk(3)->map->values()->values()->toArray();
+    }
+
+    public function isOwnerChat(int|string|null $chatId): bool
+    {
+        return $this->chatId !== '' && (string) $chatId === $this->chatId;
+    }
+
+    /**
+     * Send a simple text message, optionally with inline buttons.
+     */
+    public function sendMessage(string $text, array $keyboard = []): void
     {
         Http::post("{$this->baseUrl}/sendMessage", [
             'chat_id' => $this->chatId,
             'text' => $text,
+            ...($keyboard ? ['reply_markup' => json_encode(['inline_keyboard' => $keyboard])] : []),
         ]);
     }
 

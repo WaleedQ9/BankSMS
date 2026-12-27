@@ -11,6 +11,7 @@ use App\Models\Transaction;
 use App\Services\BillingCycleService;
 use App\Services\BudgetService;
 use App\Services\TelegramService;
+use App\Services\TelegramSplitWizard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -22,6 +23,7 @@ class TelegramController extends Controller
         private TelegramService $telegram,
         private BudgetService $budgetService,
         private BillingCycleService $cycleService,
+        private TelegramSplitWizard $splitWizard,
     ) {}
 
     public function webhook(Request $request): JsonResponse
@@ -36,6 +38,13 @@ class TelegramController extends Controller
 
         $update = $request->all();
 
+        // Anyone can message the bot; only the owner's chat may read or change data.
+        $chatId = $update['callback_query']['message']['chat']['id'] ?? $update['message']['chat']['id'] ?? null;
+        if (!$this->telegram->isOwnerChat($chatId)) {
+            Log::warning('Ignored Telegram update from another chat');
+            return response()->json(['ok' => true]);
+        }
+
         if (isset($update['callback_query'])) {
             $this->handleCallbackQuery($update['callback_query']);
         }
@@ -47,6 +56,9 @@ class TelegramController extends Controller
             }
             if ($text === '/advice' || str_starts_with($text, '/advice@')) {
                 $this->handleAdvice();
+            }
+            if (!str_starts_with($text, '/')) {
+                $this->splitWizard->handleText($text);
             }
         }
 
@@ -108,6 +120,20 @@ class TelegramController extends Controller
     {
         $data = $callbackQuery['data'] ?? '';
         $callbackQueryId = $callbackQuery['id'] ?? '';
+
+        // Formats: split:{transaction_id}, splitcancel:{transaction_id},
+        // splitcat:{transaction_id}:{part_index}:{amount_in_cents}:{category_id}
+        if (preg_match('/^(split|splitcancel|splitcat):(\d+)(?::(\d+):(\d+):(\d+))?$/', $data, $m)) {
+            // Stop the button's spinner first; a failure here must not block the split.
+            rescue(fn () => $this->telegram->answerCallbackQuery($callbackQueryId));
+            match (true) {
+                $m[1] === 'split' => $this->splitWizard->start((int) $m[2]),
+                $m[1] === 'splitcancel' => $this->splitWizard->cancel((int) $m[2]),
+                isset($m[5]) => $this->splitWizard->chooseCategory((int) $m[2], (int) $m[3], (int) $m[4], (int) $m[5]),
+                default => null,
+            };
+            return;
+        }
 
         // Format: classify:{transaction_id}:{category_id}
         if (!str_starts_with($data, 'classify:')) {

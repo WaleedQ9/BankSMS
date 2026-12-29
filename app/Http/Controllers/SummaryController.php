@@ -151,6 +151,7 @@ class SummaryController extends Controller
                 ? round(($row->spent_amount / $row->budget_amount) * 100) : 0;
 
             $items[] = [
+                'id' => $row->category_id,
                 'icon' => $row->category_icon,
                 'name' => $row->category_name,
                 'color' => $row->category_color,

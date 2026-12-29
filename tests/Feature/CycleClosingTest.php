@@ -192,3 +192,15 @@ test('the Telegram report counts carried balances', function () {
         && str_contains($request['text'], 'إجمالي الميزانيات: 2,800'));
     $this->get(route('dashboard'))->assertOk()->assertSee('maid');
 });
+
+test('a closed cycle summary opens the transactions of each category', function () {
+    $food = category('food', 1000);
+    spend($this->cycle, '2026-12-07 10:00', 100, $food);
+    $this->service->startCycleOnSalary(Carbon::parse('2026-12-22 08:00'));
+    spend($this->service->getCurrentCycle(), '2026-12-23 10:00', 70, $food);
+
+    $this->get(route('summary.index', ['cycle' => $this->cycle->id]))
+        ->assertOk()->assertViewHas('isArchived', true)->assertSee("showTransactions({$food->id},", false);
+    $this->getJson(route('summary.transactions', ['category' => $food->id, 'cycle' => $this->cycle->id]))
+        ->assertOk()->assertJsonCount(1)->assertJsonPath('0.amount', '100.00');
+});

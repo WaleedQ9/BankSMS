@@ -366,7 +366,7 @@
             document.getElementById('txModal').style.display = 'block';
             document.body.style.overflow = 'hidden';
 
-            fetch('/summary/transactions/' + catId + '?cycle={{ $cycle->id }}')
+            fetch('{{ request()->getBaseUrl() }}/summary/transactions/' + catId + '?cycle={{ $cycle->id }}')
                 .then(r => r.json())
                 .then(data => {
                     if (!data.length) {
